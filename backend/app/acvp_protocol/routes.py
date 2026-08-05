@@ -8,6 +8,7 @@ from fastapi import Response
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from ..acvp_auth.login import acvp_v1_login
 from ..models import (
     AcvpV1TestSessionCreateRequest,
     AcvpV1VectorSetGenerateRequest,
@@ -58,6 +59,24 @@ def get_acvp_v1_version(
         return _canonical_response(workflow_profile, workflow_profile=LOCAL_WORKFLOW_PROFILE)
     return _canonical_response(
         version(),
+        workflow_profile=workflow_profile,
+        profile=profile,
+        include_local_metadata=includeLocalMetadata,
+    )
+
+
+@router.post("/login")
+def post_acvp_v1_login(
+    payload: Any = Body(...),
+    profile: Optional[str] = None,
+    includeLocalMetadata: bool = False,
+    workflowProfile: Optional[str] = None,
+) -> Any:
+    workflow_profile = _resolve_workflow_profile_or_error(workflowProfile)
+    if isinstance(workflow_profile, JSONResponse):
+        return _canonical_response(workflow_profile, workflow_profile=LOCAL_WORKFLOW_PROFILE)
+    return _canonical_response(
+        acvp_v1_login(payload),
         workflow_profile=workflow_profile,
         profile=profile,
         include_local_metadata=includeLocalMetadata,
