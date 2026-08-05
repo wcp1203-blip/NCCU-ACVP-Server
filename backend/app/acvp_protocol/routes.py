@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, Request
 from fastapi import Response
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
@@ -67,6 +67,7 @@ def get_acvp_v1_version(
 
 @router.post("/login")
 def post_acvp_v1_login(
+    request: Request,
     payload: Any = Body(...),
     profile: Optional[str] = None,
     includeLocalMetadata: bool = False,
@@ -75,8 +76,10 @@ def post_acvp_v1_login(
     workflow_profile = _resolve_workflow_profile_or_error(workflowProfile)
     if isinstance(workflow_profile, JSONResponse):
         return _canonical_response(workflow_profile, workflow_profile=LOCAL_WORKFLOW_PROFILE)
+    # Set by MTLSMiddleware when the first factor is enforcing; absent otherwise.
+    client_key = getattr(request.state, "client_fingerprint", None)
     return _canonical_response(
-        acvp_v1_login(payload),
+        acvp_v1_login(payload, client_key=client_key),
         workflow_profile=workflow_profile,
         profile=profile,
         include_local_metadata=includeLocalMetadata,

@@ -139,9 +139,10 @@ repository; the middleware side is covered by
 
 ## Not in this phase
 
-- TOTP second factor; the certificate identity exists but nothing consumes it yet.
-- Binding the identity into the JWT `sub`, or any per-client credential store.
-- NTP synchronisation with `time.nist.gov`, which the credentials specification
-  requires of the server and which TOTP will depend on.
+- Binding the identity into the JWT `sub`.
 - Certificate revocation checking (CRL/OCSP).
 - Enforcing the issued JWT on any route.
+
+The certificate identity is consumed by the TOTP second factor; see
+[acvp-v1-totp.md](acvp-v1-totp.md), which also covers the `time.nist.gov` NTP
+requirement the credentials specification places on the server.

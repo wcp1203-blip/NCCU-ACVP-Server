@@ -15,6 +15,23 @@ from fastapi.responses import JSONResponse
 from app.acvp_auth.settings import AuthSettingsError, get_auth_settings
 from app.acvp_auth.tokens import REQUIRED_CLAIMS, create_access_token
 from app.acvp_protocol.routes import post_acvp_v1_login
+from starlette.requests import Request
+
+
+def post_login(payload: Any, *, client_fingerprint: Any = None, **query: Any) -> Any:
+    """Call the route the way FastAPI would, with an optional mTLS identity."""
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/acvp/v1/login",
+            "headers": [],
+            "query_string": b"",
+        }
+    )
+    if client_fingerprint is not None:
+        request.state.client_fingerprint = client_fingerprint
+    return post_acvp_v1_login(request, payload, **query)
 
 
 def _login_payload(**body: Any) -> Any:
@@ -50,7 +67,7 @@ def _default_auth_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_login_returns_access_token_with_submission_size_fields() -> None:
-    body = _body(post_acvp_v1_login(_login_payload(password="acvp-demo")))
+    body = _body(post_login(_login_payload(password="acvp-demo")))
 
     assert isinstance(body["accessToken"], str) and body["accessToken"]
     # Section 9: the server MUST state both of these in the section 10 response.
@@ -73,7 +90,7 @@ def test_large_endpoint_without_size_constraint_fails_closed(
     with pytest.raises(AuthSettingsError):
         get_auth_settings()
 
-    error = _error(post_acvp_v1_login(_login_payload(password="acvp-demo")))
+    error = _error(post_login(_login_payload(password="acvp-demo")))
     assert error["code"] == "AUTH_CONFIGURATION_ERROR"
 
 
@@ -83,7 +100,7 @@ def test_large_endpoint_advertises_configured_size_constraint(
     monkeypatch.setenv("ACVP_LARGE_ENDPOINT_REQUIRED", "true")
     monkeypatch.setenv("ACVP_SIZE_CONSTRAINT", "1048576")
 
-    body = _body(post_acvp_v1_login(_login_payload(password="acvp-demo")))
+    body = _body(post_login(_login_payload(password="acvp-demo")))
 
     assert body["largeEndpointRequired"] is True
     assert body["sizeConstraint"] == 1048576
@@ -93,7 +110,7 @@ def test_large_endpoint_advertises_configured_size_constraint(
 
 
 def test_access_token_carries_the_four_required_claims() -> None:
-    body = _body(post_acvp_v1_login(_login_payload(password="acvp-demo")))
+    body = _body(post_login(_login_payload(password="acvp-demo")))
     claims = jwt.decode(
         body["accessToken"],
         get_auth_settings().jwt_secret,
@@ -115,7 +132,7 @@ def test_token_signed_with_another_secret_is_not_accepted() -> None:
         algorithm="HS256",
     )
 
-    response = post_acvp_v1_login(
+    response = post_login(
         _login_payload(password="acvp-demo", accessToken=forged)
     )
 
@@ -133,7 +150,7 @@ def test_unsecured_alg_none_token_is_not_accepted() -> None:
         algorithm="none",
     )
 
-    response = post_acvp_v1_login(
+    response = post_login(
         _login_payload(password="acvp-demo", accessToken=unsecured)
     )
 
@@ -150,7 +167,7 @@ def test_renewal_with_expired_token_succeeds_and_keeps_subject() -> None:
     )
 
     body = _body(
-        post_acvp_v1_login(_login_payload(password="acvp-demo", accessToken=expired))
+        post_login(_login_payload(password="acvp-demo", accessToken=expired))
     )
     renewed = jwt.decode(
         body["accessToken"],
@@ -164,7 +181,7 @@ def test_renewal_with_expired_token_succeeds_and_keeps_subject() -> None:
 
 
 def test_renewal_with_malformed_token_returns_401() -> None:
-    response = post_acvp_v1_login(
+    response = post_login(
         _login_payload(password="acvp-demo", accessToken="not.a.jwt")
     )
 
@@ -174,7 +191,7 @@ def test_renewal_with_malformed_token_returns_401() -> None:
 
 def test_renewal_with_token_array_is_rejected() -> None:
     # Section 10.3 multi-refresh lives at /login/refresh and is not implemented.
-    response = post_acvp_v1_login(
+    response = post_login(
         _login_payload(password="acvp-demo", accessToken=["a", "b"])
     )
 
@@ -186,14 +203,14 @@ def test_renewal_with_token_array_is_rejected() -> None:
 
 
 def test_wrong_password_returns_401() -> None:
-    response = post_acvp_v1_login(_login_payload(password="nope"))
+    response = post_login(_login_payload(password="nope"))
 
     assert response.status_code == 401
     assert _error(response)["code"] == "INVALID_CREDENTIALS"
 
 
 def test_missing_password_returns_400() -> None:
-    response = post_acvp_v1_login(_login_payload())
+    response = post_login(_login_payload())
 
     assert response.status_code == 400
     assert _error(response)["code"] == "INVALID_REQUEST"
@@ -210,7 +227,7 @@ def test_missing_password_returns_400() -> None:
     ],
 )
 def test_envelope_errors(payload: Any, expected_code: str) -> None:
-    response = post_acvp_v1_login(payload)
+    response = post_login(payload)
 
     assert response.status_code == 400
     assert _error(response)["code"] == expected_code
@@ -219,7 +236,7 @@ def test_envelope_errors(payload: Any, expected_code: str) -> None:
 def test_errors_use_the_acvp_error_object_not_fastapi_detail() -> None:
     # Regression guard: the reference implementation raised HTTPException, which
     # renders as {"detail": ...} and does not match the repository error shape.
-    response = post_acvp_v1_login(_login_payload(password="nope"))
+    response = post_login(_login_payload(password="nope"))
     body = _body(response)
 
     assert "detail" not in body
@@ -232,14 +249,14 @@ def test_errors_use_the_acvp_error_object_not_fastapi_detail() -> None:
 
 def test_strict_workflow_profile_returns_the_bare_spec_body() -> None:
     body = _body(
-        post_acvp_v1_login(_login_payload(password="acvp-demo"), workflowProfile="strict")
+        post_login(_login_payload(password="acvp-demo"), workflowProfile="strict")
     )
 
     assert set(body) == {"accessToken", "largeEndpointRequired", "sizeConstraint"}
 
 
 def test_local_workflow_profile_keeps_skeleton_metadata() -> None:
-    body = _body(post_acvp_v1_login(_login_payload(password="acvp-demo")))
+    body = _body(post_login(_login_payload(password="acvp-demo")))
 
     assert body["extensions"]["localFips204Skeleton"]["productionReady"] is False
 

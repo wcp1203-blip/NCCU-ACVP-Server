@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import base64
+import binascii
+import json
 import os
 from dataclasses import dataclass
-from typing import Optional
+from typing import Dict, Mapping, Optional
 
 
 DEFAULT_JWT_ALGORITHM = "HS256"
@@ -19,6 +22,9 @@ PLACEHOLDER_SECRETS = frozenset({DEFAULT_JWT_SECRET, "change-me-dev-only"})
 
 MINIMUM_PRODUCTION_SECRET_LENGTH = 32
 MINIMUM_PROXY_SECRET_LENGTH = 16
+# RFC 4226 section 7.5 requires at least 128 bits of shared secret and
+# recommends 160. NIST issues 24-byte seeds for ACVTS.
+MINIMUM_TOTP_SEED_BYTES = 20
 
 DEFAULT_MTLS_EXEMPT_PATHS = ("/api/health",)
 
@@ -39,6 +45,8 @@ class AuthSettings:
     mtls_enabled: bool
     proxy_secret: Optional[str]
     mtls_exempt_paths: tuple[str, ...]
+    totp_enabled: bool
+    totp_seeds: Mapping[str, str]
 
 
 def get_auth_settings() -> AuthSettings:
@@ -69,6 +77,7 @@ def get_auth_settings() -> AuthSettings:
 
     large_endpoint_required, size_constraint = _resolve_submission_size()
     mtls_enabled, proxy_secret = _resolve_mtls()
+    totp_enabled, totp_seeds = _resolve_totp(mtls_enabled=mtls_enabled)
     return AuthSettings(
         jwt_secret=jwt_secret,
         jwt_algorithm=jwt_algorithm,
@@ -80,7 +89,86 @@ def get_auth_settings() -> AuthSettings:
         mtls_enabled=mtls_enabled,
         proxy_secret=proxy_secret,
         mtls_exempt_paths=_resolve_mtls_exempt_paths(),
+        totp_enabled=totp_enabled,
+        totp_seeds=totp_seeds,
     )
+
+
+def _resolve_totp(*, mtls_enabled: bool) -> tuple[bool, Mapping[str, str]]:
+    """Resolve the TOTP second factor.
+
+    The credentials specification states that "the successful first-factor
+    authentication is a prerequisite for performing the second factor
+    authentication with TOTP", and derives the client identity from the
+    certificate used in the handshake. A TOTP seed therefore has nothing to
+    key on unless mTLS is enforcing, so enabling one without the other is a
+    configuration error rather than a weaker-but-working mode.
+    """
+    totp_enabled = _bool_env("ACVP_TOTP_ENABLED", False)
+    if not totp_enabled:
+        return False, {}
+
+    if not mtls_enabled:
+        raise AuthSettingsError(
+            "ACVP_TOTP_ENABLED=true requires ACVP_MTLS_ENABLED=true. TOTP is the "
+            "second factor; the credentials specification makes successful "
+            "first-factor mutual TLS authentication a prerequisite for it, and "
+            "the seed is keyed by the client certificate."
+        )
+
+    seeds = _parse_totp_seeds(os.environ.get("ACVP_TOTP_SEEDS"))
+    if not seeds:
+        raise AuthSettingsError(
+            "ACVP_TOTP_ENABLED=true requires ACVP_TOTP_SEEDS, a JSON object "
+            "mapping each client certificate SHA-256 fingerprint to its "
+            "Base64 seed."
+        )
+    return True, seeds
+
+
+def _parse_totp_seeds(raw: Optional[str]) -> Mapping[str, str]:
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise AuthSettingsError(f"ACVP_TOTP_SEEDS must be a JSON object: {exc}") from None
+    if not isinstance(parsed, dict):
+        raise AuthSettingsError("ACVP_TOTP_SEEDS must be a JSON object.")
+
+    seeds: Dict[str, str] = {}
+    for client_key, seed in parsed.items():
+        if not isinstance(seed, str):
+            raise AuthSettingsError(
+                f"ACVP_TOTP_SEEDS[{client_key!r}] must be a Base64 string."
+            )
+        # No shared fallback entry: the credentials specification binds a seed
+        # to one client certificate, so a seed every client could use would
+        # defeat the identity the first factor establishes.
+        normalized = client_key.strip().upper().replace(":", "")
+        if not _is_fingerprint(normalized):
+            raise AuthSettingsError(
+                f"ACVP_TOTP_SEEDS keys must be client certificate SHA-256 "
+                f"fingerprints (64 hex characters); got {client_key!r}."
+            )
+        try:
+            decoded = base64.b64decode(seed, validate=True)
+        except (binascii.Error, ValueError):
+            raise AuthSettingsError(
+                f"ACVP_TOTP_SEEDS[{client_key!r}] is not valid Base64."
+            ) from None
+        if len(decoded) < MINIMUM_TOTP_SEED_BYTES:
+            raise AuthSettingsError(
+                f"ACVP_TOTP_SEEDS[{client_key!r}] decodes to {len(decoded)} bytes; "
+                f"RFC 4226 section 7.5 recommends at least "
+                f"{MINIMUM_TOTP_SEED_BYTES}."
+            )
+        seeds[normalized] = seed
+    return seeds
+
+
+def _is_fingerprint(value: str) -> bool:
+    return len(value) == 64 and all(char in "0123456789ABCDEF" for char in value)
 
 
 def _resolve_mtls() -> tuple[bool, Optional[str]]:

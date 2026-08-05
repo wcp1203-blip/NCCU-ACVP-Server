@@ -97,6 +97,12 @@ CREATE TABLE IF NOT EXISTS state_events (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS totp_accepted_steps (
+    client_key TEXT PRIMARY KEY,
+    last_step INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_imports_mode ON imports(mode);
 CREATE INDEX IF NOT EXISTS idx_demo_sessions_status ON demo_sessions(status);
 CREATE INDEX IF NOT EXISTS idx_acvp_sessions_status ON acvp_sessions(status);
@@ -852,6 +858,44 @@ def _json_or_none(value: Any) -> Optional[str]:
 
 def _extra_fields(record: Dict[str, Any], core_keys: set[str]) -> Dict[str, Any]:
     return {key: value for key, value in record.items() if key not in core_keys}
+
+
+def claim_totp_step(client_key: str, step: int) -> bool:
+    """Record a TOTP time step as used, returning False if it already was.
+
+    A code may be accepted once (SP 800-63B one-time use), and a step older
+    than the last accepted one is a replay of an earlier code. Both cases are
+    decided by a single conditional upsert so that concurrent workers cannot
+    both win: SQLite serialises the write, and the loser's statement matches no
+    row.
+    """
+    with _write_connection() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO totp_accepted_steps (client_key, last_step, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(client_key) DO UPDATE SET
+                last_step = excluded.last_step,
+                updated_at = excluded.updated_at
+            WHERE excluded.last_step > totp_accepted_steps.last_step
+            """,
+            (client_key, int(step), utc_now_iso()),
+        )
+        return cursor.rowcount > 0
+
+
+def get_totp_last_step(client_key: str) -> Optional[int]:
+    with _read_connection() as conn:
+        row = conn.execute(
+            "SELECT last_step FROM totp_accepted_steps WHERE client_key = ?",
+            (client_key,),
+        ).fetchone()
+    return int(row["last_step"]) if row is not None else None
+
+
+def clear_totp_accepted_steps() -> None:
+    with _write_connection() as conn:
+        conn.execute("DELETE FROM totp_accepted_steps")
 
 
 class _ConnectionContext:
