@@ -27,6 +27,7 @@ from .acvp_mldsa.validators import (
     validate_mldsa_response,
     validate_mldsa_vector_set,
 )
+from .acvp_auth.mtls import MTLSMiddleware
 from .acvp_protocol.routes import router as acvp_v1_router
 from .acvp_protocol.errors import acvp_error_response
 from .acvp_protocol.request_context import (
@@ -93,6 +94,11 @@ app = FastAPI(
     description="Local JSON comparison demo for ML-DSA ACVP prompt, expectedResults, and response files.",
     lifespan=lifespan,
 )
+
+# Added before CORS so that CORS ends up the outer layer: a browser client
+# still receives the CORS headers on an mTLS refusal, and preflight OPTIONS is
+# short-circuited by CORS before it reaches certificate checking.
+app.add_middleware(MTLSMiddleware)
 
 app.add_middleware(
     CORSMiddleware,

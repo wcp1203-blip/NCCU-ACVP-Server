@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from typing import Optional
 
 
 DEFAULT_JWT_ALGORITHM = "HS256"
@@ -17,6 +18,9 @@ DEFAULT_JWT_SECRET = "local-skeleton-dev-only-not-a-secret"
 PLACEHOLDER_SECRETS = frozenset({DEFAULT_JWT_SECRET, "change-me-dev-only"})
 
 MINIMUM_PRODUCTION_SECRET_LENGTH = 32
+MINIMUM_PROXY_SECRET_LENGTH = 16
+
+DEFAULT_MTLS_EXEMPT_PATHS = ("/api/health",)
 
 
 class AuthSettingsError(ValueError):
@@ -32,6 +36,9 @@ class AuthSettings:
     login_password: str
     large_endpoint_required: bool
     size_constraint: int
+    mtls_enabled: bool
+    proxy_secret: Optional[str]
+    mtls_exempt_paths: tuple[str, ...]
 
 
 def get_auth_settings() -> AuthSettings:
@@ -61,6 +68,7 @@ def get_auth_settings() -> AuthSettings:
             )
 
     large_endpoint_required, size_constraint = _resolve_submission_size()
+    mtls_enabled, proxy_secret = _resolve_mtls()
     return AuthSettings(
         jwt_secret=jwt_secret,
         jwt_algorithm=jwt_algorithm,
@@ -69,7 +77,49 @@ def get_auth_settings() -> AuthSettings:
         login_password=login_password,
         large_endpoint_required=large_endpoint_required,
         size_constraint=size_constraint,
+        mtls_enabled=mtls_enabled,
+        proxy_secret=proxy_secret,
+        mtls_exempt_paths=_resolve_mtls_exempt_paths(),
     )
+
+
+def _resolve_mtls() -> tuple[bool, Optional[str]]:
+    """Resolve mTLS enforcement, refusing to enable it without a proxy secret.
+
+    Fail closed: with no real shared secret anything able to reach uvicorn
+    could forge the proxy's client-certificate verdict, which would make the
+    section 4.2 mutual authentication requirement decorative.
+    """
+    mtls_enabled = _bool_env("ACVP_MTLS_ENABLED", False)
+    proxy_secret = os.environ.get("ACVP_PROXY_SECRET")
+    if not mtls_enabled:
+        return False, proxy_secret
+
+    if (
+        not proxy_secret
+        or proxy_secret in PLACEHOLDER_SECRETS
+        or len(proxy_secret) < MINIMUM_PROXY_SECRET_LENGTH
+    ):
+        raise AuthSettingsError(
+            "ACVP_MTLS_ENABLED=true requires ACVP_PROXY_SECRET to be a real "
+            f"secret of at least {MINIMUM_PROXY_SECRET_LENGTH} characters. "
+            'Generate one with: python3 -c "import secrets; '
+            'print(secrets.token_urlsafe(32))"'
+        )
+    return True, proxy_secret
+
+
+def _resolve_mtls_exempt_paths() -> tuple[str, ...]:
+    raw = os.environ.get("ACVP_MTLS_EXEMPT_PATHS")
+    if raw is None:
+        return DEFAULT_MTLS_EXEMPT_PATHS
+    paths = tuple(part.strip() for part in raw.split(",") if part.strip())
+    for path in paths:
+        if path.startswith("/acvp/"):
+            raise AuthSettingsError(
+                f"ACVP_MTLS_EXEMPT_PATHS may not exempt the protocol namespace: {path}"
+            )
+    return paths
 
 
 def _resolve_submission_size() -> tuple[bool, int]:
