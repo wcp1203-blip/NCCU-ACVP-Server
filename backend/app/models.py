@@ -72,6 +72,10 @@ class AcvpV1TestSessionCreateRequest(BaseModel):
     testsPerGroup: Optional[int] = None
     generationProfile: Optional[str] = None
     isSample: Optional[bool] = None
+    # Section 12.16.2.1: "If not provided isSample, and encryptAtRest default to
+    # false." Accepted so that a request asking for true can be refused
+    # explicitly rather than silently ignored.
+    encryptAtRest: bool = False
     expiresInSeconds: Optional[int] = Field(default=None, ge=0)
     metadata: Optional[JsonObject] = None
 

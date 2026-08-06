@@ -3,11 +3,16 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Body, Request
+from fastapi import APIRouter, Body, Depends, Request
 from fastapi import Response
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from ..acvp_auth.dependencies import (
+    require_access_token,
+    require_session_access,
+    require_vector_set_access,
+)
 from ..acvp_auth.login import acvp_v1_login
 from ..models import (
     AcvpV1TestSessionCreateRequest,
@@ -48,7 +53,7 @@ from .workflow_profile import (
 router = APIRouter(prefix="/acvp/v1", tags=["ACVP v1 skeleton"])
 
 
-@router.get("/version")
+@router.get("/version", dependencies=[Depends(require_access_token)])
 def get_acvp_v1_version(
     profile: Optional[str] = None,
     includeLocalMetadata: bool = False,
@@ -86,7 +91,7 @@ def post_acvp_v1_login(
     )
 
 
-@router.get("/algorithms")
+@router.get("/algorithms", dependencies=[Depends(require_access_token)])
 def get_acvp_v1_algorithms(
     profile: Optional[str] = None,
     includeLocalMetadata: bool = False,
@@ -103,7 +108,7 @@ def get_acvp_v1_algorithms(
     )
 
 
-@router.get("/testSessions")
+@router.get("/testSessions", dependencies=[Depends(require_access_token)])
 def list_acvp_v1_test_sessions(
     status: Optional[str] = None,
     limit: Any = None,
@@ -135,7 +140,7 @@ def list_acvp_v1_test_sessions(
     )
 
 
-@router.post("/testSessions")
+@router.post("/testSessions", dependencies=[Depends(require_access_token)])
 def create_acvp_v1_test_session(
     payload: Any = Body(...),
     profile: Optional[str] = None,
@@ -161,7 +166,7 @@ def create_acvp_v1_test_session(
     )
 
 
-@router.get("/testSessions/{sessionId}")
+@router.get("/testSessions/{sessionId}", dependencies=[Depends(require_session_access)])
 def get_acvp_v1_test_session(
     sessionId: str,
     profile: Optional[str] = None,
@@ -179,7 +184,7 @@ def get_acvp_v1_test_session(
     )
 
 
-@router.get("/testSessions/{sessionId}/vectorSets")
+@router.get("/testSessions/{sessionId}/vectorSets", dependencies=[Depends(require_session_access)])
 def get_acvp_v1_test_session_vector_sets(
     sessionId: str,
     status: Optional[str] = None,
@@ -213,7 +218,7 @@ def get_acvp_v1_test_session_vector_sets(
     )
 
 
-@router.post("/testSessions/{sessionId}/vectorSets/generate")
+@router.post("/testSessions/{sessionId}/vectorSets/generate", dependencies=[Depends(require_session_access)])
 def generate_acvp_v1_test_session_vector_sets(
     sessionId: str,
     payload: Any = Body(default=None),
@@ -247,7 +252,7 @@ def generate_acvp_v1_test_session_vector_sets(
     )
 
 
-@router.get("/testSessions/{sessionId}/vectorSets/{vectorSetId}")
+@router.get("/testSessions/{sessionId}/vectorSets/{vectorSetId}", dependencies=[Depends(require_session_access)])
 def get_acvp_v1_test_session_vector_set(
     sessionId: str,
     vectorSetId: str,
@@ -266,7 +271,7 @@ def get_acvp_v1_test_session_vector_set(
     )
 
 
-@router.delete("/testSessions/{sessionId}/vectorSets/{vectorSetId}")
+@router.delete("/testSessions/{sessionId}/vectorSets/{vectorSetId}", dependencies=[Depends(require_session_access)])
 def delete_acvp_v1_test_session_vector_set(
     sessionId: str,
     vectorSetId: str,
@@ -285,7 +290,7 @@ def delete_acvp_v1_test_session_vector_set(
     )
 
 
-@router.post("/testSessions/{sessionId}/vectorSets/{vectorSetId}/results")
+@router.post("/testSessions/{sessionId}/vectorSets/{vectorSetId}/results", dependencies=[Depends(require_session_access)])
 def submit_acvp_v1_test_session_vector_set_results(
     sessionId: str,
     vectorSetId: str,
@@ -319,7 +324,7 @@ def submit_acvp_v1_test_session_vector_set_results(
     )
 
 
-@router.put("/testSessions/{sessionId}/vectorSets/{vectorSetId}/results")
+@router.put("/testSessions/{sessionId}/vectorSets/{vectorSetId}/results", dependencies=[Depends(require_session_access)])
 def update_acvp_v1_test_session_vector_set_results(
     sessionId: str,
     vectorSetId: str,
@@ -354,7 +359,7 @@ def update_acvp_v1_test_session_vector_set_results(
     )
 
 
-@router.get("/testSessions/{sessionId}/vectorSets/{vectorSetId}/results")
+@router.get("/testSessions/{sessionId}/vectorSets/{vectorSetId}/results", dependencies=[Depends(require_session_access)])
 def get_acvp_v1_test_session_vector_set_results(
     sessionId: str,
     vectorSetId: str,
@@ -379,7 +384,7 @@ def get_acvp_v1_test_session_vector_set_results(
     )
 
 
-@router.get("/testSessions/{sessionId}/vectorSets/{vectorSetId}/expected")
+@router.get("/testSessions/{sessionId}/vectorSets/{vectorSetId}/expected", dependencies=[Depends(require_session_access)])
 def get_acvp_v1_test_session_vector_set_expected(
     sessionId: str,
     vectorSetId: str,
@@ -398,7 +403,7 @@ def get_acvp_v1_test_session_vector_set_expected(
     )
 
 
-@router.get("/testSessions/{sessionId}/results")
+@router.get("/testSessions/{sessionId}/results", dependencies=[Depends(require_session_access)])
 def get_acvp_v1_test_session_results(
     sessionId: str,
     profile: Optional[str] = None,
@@ -416,7 +421,7 @@ def get_acvp_v1_test_session_results(
     )
 
 
-@router.post("/testSessions/{sessionId}/submit")
+@router.post("/testSessions/{sessionId}/submit", dependencies=[Depends(require_session_access)])
 def submit_acvp_v1_test_session(
     sessionId: str,
     payload: Any = Body(default=None),
@@ -440,7 +445,7 @@ def submit_acvp_v1_test_session(
     )
 
 
-@router.delete("/testSessions/{sessionId}")
+@router.delete("/testSessions/{sessionId}", dependencies=[Depends(require_session_access)])
 def delete_acvp_v1_test_session(
     sessionId: str,
     profile: Optional[str] = None,
@@ -458,7 +463,7 @@ def delete_acvp_v1_test_session(
     )
 
 
-@router.get("/vectorSets/{vectorSetId}")
+@router.get("/vectorSets/{vectorSetId}", dependencies=[Depends(require_vector_set_access)])
 def get_acvp_v1_vector_set(
     vectorSetId: str,
     workflowProfile: Optional[str] = None,
@@ -474,7 +479,7 @@ def get_acvp_v1_vector_set(
     return _compatibility_alias_response(get_vector_set(vectorSetId))
 
 
-@router.delete("/vectorSets/{vectorSetId}")
+@router.delete("/vectorSets/{vectorSetId}", dependencies=[Depends(require_vector_set_access)])
 def delete_acvp_v1_vector_set(
     vectorSetId: str,
     workflowProfile: Optional[str] = None,
@@ -490,7 +495,7 @@ def delete_acvp_v1_vector_set(
     return _compatibility_alias_response(cancel_vector_set(None, vectorSetId))
 
 
-@router.post("/vectorSets/{vectorSetId}/results")
+@router.post("/vectorSets/{vectorSetId}/results", dependencies=[Depends(require_vector_set_access)])
 def submit_acvp_v1_vector_set_results(
     vectorSetId: str,
     payload: Any = Body(...),
@@ -517,7 +522,7 @@ def submit_acvp_v1_vector_set_results(
     )
 
 
-@router.get("/vectorSets/{vectorSetId}/results")
+@router.get("/vectorSets/{vectorSetId}/results", dependencies=[Depends(require_vector_set_access)])
 def get_acvp_v1_vector_set_results(
     vectorSetId: str,
     workflowProfile: Optional[str] = None,
@@ -533,7 +538,7 @@ def get_acvp_v1_vector_set_results(
     return _compatibility_alias_response(get_vector_set_results(None, vectorSetId))
 
 
-@router.get("/vectorSets/{vectorSetId}/expectedResults")
+@router.get("/vectorSets/{vectorSetId}/expectedResults", dependencies=[Depends(require_vector_set_access)])
 def get_acvp_v1_vector_set_expected_results(
     vectorSetId: str,
     workflowProfile: Optional[str] = None,

@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from fastapi.responses import JSONResponse
 
+from ..acvp_auth.tokens import create_access_token, session_subject
 from ..acvp_core.algorithm_provider import (
     AcvpAlgorithmProvider,
     AcvpProviderExecutionError,
@@ -498,6 +499,17 @@ def create_test_session(
     *,
     workflow_profile: str = LOCAL_WORKFLOW_PROFILE,
 ) -> Any:
+    if payload.encryptAtRest:
+        # Section 12.16.2 ties encryptAtRest to the optional section 12.3 pkey
+        # claim, neither of which this server implements. Refusing is the only
+        # honest answer: accepting and ignoring would tell the client its data
+        # is encrypted at rest when it is stored in plain SQLite.
+        return acvp_skeleton_error(
+            400,
+            "UNSUPPORTED_ENCRYPT_AT_REST",
+            "This server does not support encryptAtRest; omit it or send false.",
+            "$.encryptAtRest",
+        )
     if payload.prompt is not None and payload.algorithms is not None:
         return acvp_skeleton_error(
             400,
@@ -595,6 +607,7 @@ def create_test_session(
             "updatedAt": session["updatedAt"],
             "expiresAt": expires_at,
             "stateHistory": list(session["stateHistory"]),
+            **_session_access_fields(session_id),
         }
     )
 
@@ -750,9 +763,27 @@ def generate_vector_sets_for_session(
     return _registration_session_response(session)
 
 
+def _session_access_fields(test_session_id: str) -> Dict[str, Any]:
+    """Fields section 12.16.2.2 puts on a newly created test session.
+
+    "accessToken is a [RFC7519] which MUST be supplied as described in
+    Section 12.3 in order to access the Test Session."
+
+    encryptAtRest is reported as false rather than omitted: section 12.16.2.1
+    defines false as its default, and this server does not encrypt session data
+    at rest. Requests asking for true are rejected rather than silently ignored,
+    so a client is never told its data is protected when it is not.
+    """
+    return {
+        "accessToken": create_access_token(session_subject(test_session_id)),
+        "encryptAtRest": False,
+    }
+
+
 def _registration_session_response(session: Dict[str, Any]) -> Dict[str, Any]:
     response = {
         "testSessionId": session["testSessionId"],
+        **_session_access_fields(session["testSessionId"]),
         "status": session["status"],
         "label": session.get("label"),
         "negotiatedCapabilities": session["negotiatedCapabilities"],

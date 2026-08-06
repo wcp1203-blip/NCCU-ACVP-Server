@@ -47,6 +47,7 @@ class AuthSettings:
     mtls_exempt_paths: tuple[str, ...]
     totp_enabled: bool
     totp_seeds: Mapping[str, str]
+    auth_enabled: bool
 
 
 def get_auth_settings() -> AuthSettings:
@@ -91,6 +92,9 @@ def get_auth_settings() -> AuthSettings:
         mtls_exempt_paths=_resolve_mtls_exempt_paths(),
         totp_enabled=totp_enabled,
         totp_seeds=totp_seeds,
+        # Off by default: turning it on makes every /acvp/v1 resource require a
+        # Bearer token, which the frontend and IUT test scripts do not yet send.
+        auth_enabled=_bool_env("ACVP_AUTH_ENABLED", False),
     )
 
 

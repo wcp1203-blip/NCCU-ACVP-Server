@@ -15,6 +15,15 @@ REQUIRED_CLAIMS = ("iss", "nbf", "exp", "iat")
 
 DEFAULT_SUBJECT = "acvp-client"
 
+# Section 12.16.2.2 issues an accessToken per test session and requires it to
+# access that session, but does not define how the binding is expressed. This
+# subject convention is private to this server.
+SESSION_SUBJECT_PREFIX = "session:"
+
+
+def session_subject(test_session_id: str) -> str:
+    return f"{SESSION_SUBJECT_PREFIX}{test_session_id}"
+
 
 class AccessTokenError(Exception):
     """A presented JWT cannot be accepted."""

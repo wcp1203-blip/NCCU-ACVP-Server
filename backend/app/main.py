@@ -29,7 +29,7 @@ from .acvp_mldsa.validators import (
 )
 from .acvp_auth.mtls import MTLSMiddleware
 from .acvp_protocol.routes import router as acvp_v1_router
-from .acvp_protocol.errors import acvp_error_response
+from .acvp_protocol.errors import AcvpProtocolError, acvp_error_response
 from .acvp_protocol.request_context import (
     get_or_create_request_id,
     reset_request_id,
@@ -140,6 +140,25 @@ async def acvp_request_validation_exception_handler(
         message="Request validation failed.",
         path=request.url.path,
         details={"errors": jsonable_encoder(exc.errors())},
+        request=request,
+        enveloped=True,
+    )
+
+
+@app.exception_handler(AcvpProtocolError)
+async def acvp_protocol_error_handler(request: Request, exc: AcvpProtocolError):
+    """Render a protocol error raised outside a route body.
+
+    Route handlers return `acvp_error_response(...)` directly, but a FastAPI
+    dependency can only signal failure by raising, and a bare HTTPException
+    would lose the ACVP error code.
+    """
+    return acvp_error_response(
+        status_code=exc.status_code,
+        code=exc.code,
+        message=exc.message,
+        path=exc.path or request.url.path,
+        details=exc.details,
         request=request,
         enveloped=True,
     )
