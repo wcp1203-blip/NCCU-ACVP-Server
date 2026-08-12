@@ -73,6 +73,7 @@ Every row here is **[P]**.
 | `POST /login`, initial and renewal forms | descriptive | 10.1, 10.2 |
 | `POST /login/refresh`, request order preserved | *MAY* | 10.3 |
 | Test session response carries an `accessToken` which *MUST* be supplied to access that session | *MUST* | 12.16.2.2 |
+| A large-submission `url` may carry its own `accessToken` | optional for the server; clients *MUST* use it when present | 13 |
 | `encryptAtRest` on session creation, default `false` | optional | 12.16.2.1 |
 
 Two rows are worth reading twice.
@@ -117,6 +118,7 @@ the TOTP there. That is the entire mechanical link between the two documents.
 | mTLS as the first factor | P, C | *SHALL* for a validation authority; *shall* for ACVTS access | `ACVP_MTLS_ENABLED`, `ACVP_PROXY_SECRET`, `ACVP_MTLS_EXEMPT_PATHS` | yes |
 | TOTP as the second factor | C | *shall*; absent from the protocol | `ACVP_TOTP_ENABLED`, `ACVP_TOTP_SEEDS` | yes |
 | `POST /login/refresh` multi-refresh | P | *MAY* | - | no |
+| `POST /large` submission url, optionally single-use and separately tokened | P | *MUST* only past the advertised `sizeConstraint`; the url's token and single use are the server's choice | - | no |
 | `pkey` claim and `encryptAtRest` | P | optional | - | no, refused |
 | Basic HTTP or another weak scheme | P | permitted by 7.1 | - | no |
 
@@ -157,27 +159,44 @@ than silently downgraded to a fresh login token.
 Tokens carry `iss`, `nbf`, `exp`, `iat` and a `sub`. Verification requires all
 four and pins the issuer.
 
-## Two Levels of Token
+## Three Levels of Token
 
-**[P]** Section 12.3.1 defines one token. Section 12.16.2.2 then defines a
-second, narrower one: "accessToken is a [RFC7519] which *MUST* be supplied as
-described in Section 12.3 in order to access the Test Session." A login token is
-not enough to reach a test session.
+**[P]** The specification narrows the token as a client moves inward. The first
+two levels are required; the third exists only if a server chooses to issue it.
 
-| Resource | Required token |
-|---|---|
-| `POST /acvp/v1/login` | none, it is the way in |
-| `/acvp/v1/version`, `/algorithms`, `/testSessions` | any valid token |
-| `/acvp/v1/testSessions/{sessionId}/...` | that session's own token |
-| `/acvp/v1/vectorSets/{vectorSetId}/...` | the token of the session owning it |
+Section 12.3.1 defines the login token. Section 12.16.2.2 defines a second,
+narrower one: "accessToken is a [RFC7519] which *MUST* be supplied as described
+in Section 12.3 in order to access the Test Session." Section 13 allows a third,
+scoped to a single large submission — "an optional JWT, that if provided,
+clients *MUST* use when accessing the `url`. If not provided, clients *MUST* use
+their current `accessToken` when accessing the `url`." Issuing it is the
+server's choice; the obligation falls on the client to use it when it is there.
+The url may also be single-use, again at the server's discretion: "the URI *MAY*
+be a one-time use URI and clients *SHOULD* only attempt to use this URI once
+regardless of success or failure".
 
-The binding is expressed as a `sub` claim of `session:{testSessionId}`. The
-specification requires the binding but does not say how to represent it, so the
-convention is private to this server.
+| Level | Resource | Required token |
+|---|---|---|
+| 1 | `POST /acvp/v1/login` | none, it is the way in |
+| 1 | `/acvp/v1/version`, `/algorithms`, `/testSessions` | any valid token |
+| 2 | `/acvp/v1/testSessions/{sessionId}/...` | that session's own token |
+| 2 | `/acvp/v1/vectorSets/{vectorSetId}/...` | the token of the session owning it |
+| 3 | a large-submission `url` from `POST /large` | that url's own token if the server issued one, otherwise the session token |
 
-The last row is the one that is easy to miss. The flat vector set routes are
-local compatibility aliases for the canonical nested ones, and without an owner
-lookup they would be a way around the scoping the nested routes enforce.
+Levels 1 and 2 are implemented. Level 3 does not arise, because `/large` is not
+implemented: section 13 makes that endpoint mandatory only for a response
+exceeding the `sizeConstraint` advertised at login, and this server advertises
+`largeEndpointRequired: false` with a `sizeConstraint` of `-1`, so no submission
+ever qualifies.
+
+The level-2 binding is expressed as a `sub` claim of `session:{testSessionId}`.
+The specification requires the binding but does not say how to represent it, so
+the convention is private to this server.
+
+The second level-2 row is the one that is easy to miss. The flat vector set
+routes are local compatibility aliases for the canonical nested ones, and
+without an owner lookup they would be a way around the scoping the nested routes
+enforce.
 
 | Condition | Status | Code |
 |---|---|---|
